@@ -839,8 +839,11 @@ int sGlDiagErrorCount = 0;
 int sGlDiagStorageLogs = 0;
 int sGlDiagLevelLogs = 0;
 int sGlDiagTerrainDrawCount = 0;
+int sGlDiagStandardDrawCount = 0;
+int sGlDiagLinkedMask = 0;
 bool sGlDiagTerrainUploadLogged = false;
 bool sGlDiagTerrainVaoLogged = false;
+bool sGlDiagStandardVaoLogged = false;
 bool sGlDiagTerrainStateLogged = false;
 
 GLenum DrainGlErrors(const char* stage)
@@ -1238,6 +1241,13 @@ const Renderer::Device::Program& Renderer::Device::GetProgram(int vertexShader, 
 
     UseProgram(name);
 
+    if (vertexShader >= 0 && vertexShader < 31 && (sGlDiagLinkedMask & (1 << vertexShader)) == 0)
+    {
+        sGlDiagLinkedMask |= (1 << vertexShader);
+        LOG_INFO(sLog, "[GLDiag] LinkedProgram: vs=%d ps=%d prog=%u", vertexShader, pixelShader, name);
+        Log::Flush();
+    }
+
     static const char* const samplerNames[4] = {"uTexture0", "uTexture1", "uTexture2", "uTexture3"};
     for (int unit = 0; unit < 4; ++unit)
     {
@@ -1308,8 +1318,9 @@ GLuint Renderer::Device::GetSampler(const RenderSamplerState& state)
 
 void Renderer::Device::SetupVertexArray(GLuint vertexArray, GLuint buffer, int layout)
 {
-    const bool logTerrainVao = (layout == VertexLayout_Terrain && !sGlDiagTerrainVaoLogged);
-    const GLenum preErr = (layout == VertexLayout_Terrain || !sGlDiagTerrainVaoLogged) ? DrainGlErrors("SetupVertexArray") : Gl::NONE;
+    const bool trackDiag = (layout == VertexLayout_Terrain && !sGlDiagTerrainVaoLogged)
+                           || (layout == VertexLayout_Standard && !sGlDiagStandardVaoLogged);
+    const GLenum preErr = trackDiag ? DrainGlErrors("SetupVertexArray") : Gl::NONE;
 
     BindVertexArray(vertexArray);
     Gl::BindBuffer(Gl::ARRAY_BUFFER, buffer);
@@ -1318,9 +1329,9 @@ void Renderer::Device::SetupVertexArray(GLuint vertexArray, GLuint buffer, int l
     {
     case VertexLayout_Terrain:
         Gl::EnableVertexAttribArray(0);
-        Gl::VertexAttribIPointer(0, 4, Gl::SHORT, 0x10, reinterpret_cast<const void*>(0));
+        Gl::VertexAttribPointer(0, 4, Gl::SHORT, 0, 0x10, reinterpret_cast<const void*>(0));
         Gl::EnableVertexAttribArray(1);
-        Gl::VertexAttribIPointer(1, 4, Gl::SHORT, 0x10, reinterpret_cast<const void*>(8));
+        Gl::VertexAttribPointer(1, 4, Gl::SHORT, 0, 0x10, reinterpret_cast<const void*>(8));
         break;
     case VertexLayout_Position:
         Gl::EnableVertexAttribArray(0);
@@ -1340,24 +1351,27 @@ void Renderer::Device::SetupVertexArray(GLuint vertexArray, GLuint buffer, int l
         Gl::EnableVertexAttribArray(1);
         Gl::VertexAttribPointer(1, 4, Gl::UNSIGNED_BYTE, 1, 0x20, reinterpret_cast<const void*>(20));
         Gl::EnableVertexAttribArray(2);
-        Gl::VertexAttribIPointer(2, 4, Gl::BYTE, 0x20, reinterpret_cast<const void*>(24));
+        Gl::VertexAttribPointer(2, 4, Gl::BYTE, 0, 0x20, reinterpret_cast<const void*>(24));
         Gl::EnableVertexAttribArray(3);
         Gl::VertexAttribPointer(3, 2, Gl::FLOAT, 0, 0x20, reinterpret_cast<const void*>(12));
         Gl::EnableVertexAttribArray(4);
-        Gl::VertexAttribIPointer(4, 2, Gl::SHORT, 0x20, reinterpret_cast<const void*>(28));
+        Gl::VertexAttribPointer(4, 2, Gl::SHORT, 0, 0x20, reinterpret_cast<const void*>(28));
         break;
     }
 
     Gl::BindBuffer(Gl::ELEMENT_ARRAY_BUFFER, mQuadIndexBuffer);
 
-    if (layout == VertexLayout_Terrain)
+    if (layout == VertexLayout_Terrain || layout == VertexLayout_Standard)
     {
-        const GLenum postErr = CheckGlError("SetupVertexArray(Terrain)");
-        if (logTerrainVao || postErr != Gl::NONE)
+        const bool isTerrain = (layout == VertexLayout_Terrain);
+        bool& logged = isTerrain ? sGlDiagTerrainVaoLogged : sGlDiagStandardVaoLogged;
+        const char* const label = isTerrain ? "Terrain" : "Standard";
+        const GLenum postErr = CheckGlError(isTerrain ? "SetupVertexArray(Terrain)" : "SetupVertexArray(Standard)");
+        if (!logged || postErr != Gl::NONE)
         {
-            sGlDiagTerrainVaoLogged = true;
-            LOG_INFO(sLog, "[GLDiag] SetupVertexArray(Terrain): vao=%u vbo=%u ebo=%u pre=0x%04X post=0x%04X",
-                     vertexArray, buffer, mQuadIndexBuffer, (unsigned int)preErr, (unsigned int)postErr);
+            logged = true;
+            LOG_INFO(sLog, "[GLDiag] SetupVertexArray(%s): vao=%u vbo=%u ebo=%u pre=0x%04X post=0x%04X",
+                     label, vertexArray, buffer, mQuadIndexBuffer, (unsigned int)preErr, (unsigned int)postErr);
             Log::Flush();
         }
     }
@@ -2141,7 +2155,20 @@ void Renderer::Device::DrawStream(Renderer& renderer, Context& context, const vo
     {
         ShaderPipeline::Get().BindTerrainData(StreamVertexTexture(), 0);
     }
+    const bool diagDraw = (layout == VertexLayout_Standard && sGlDiagStandardDrawCount < 4);
+    const GLenum preDrawErr = diagDraw ? DrainGlErrors("StandardStreamDraw") : Gl::NONE;
     DrawRange(primitiveType, (unsigned int)(offset / stride), count);
+    if (diagDraw)
+    {
+        ++sGlDiagStandardDrawCount;
+        const GLenum postDrawErr = CheckGlError("StandardStreamDraw");
+        LOG_INFO(sLog,
+                 "[GLDiag] StandardDraw #%d: vs=%d ps=%d prim=%d firstVtx=%u count=%u vao=%u pre=0x%04X post=0x%04X",
+                 sGlDiagStandardDrawCount, context.mGpu.mVertexShader, context.mGpu.mPixelShader, primitiveType,
+                 (unsigned int)(offset / stride), count, mStreamVertexArrays[layout], (unsigned int)preDrawErr,
+                 (unsigned int)postDrawErr);
+        Log::Flush();
+    }
 }
 
 void Renderer::Device::DrawScreenQuad(int vertexShader, int pixelShader, const float* quad, float flipY,
