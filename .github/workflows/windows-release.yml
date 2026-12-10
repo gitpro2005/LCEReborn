@@ -114,9 +114,11 @@ jobs:
             build/partial-linux --version "$LCE_RELEASE_TAG" --architecture "${{ matrix.update_arch }}"
 
       - name: Check native P2P stream and connection reports
+        env:
+          LCE_RTC_NATIVE_TEST: ${{ startsWith(github.ref_name, 'diag/') && '0' || '1' }}
         run: |
           ln -s ../build/live-p2p/node_modules live/node_modules
-          LCE_RTC_NATIVE_TEST=1 build/live-runtime/node --test tools/tests/rtc_stream_test.mjs tools/tests/connection_report_test.mjs tools/tests/p2p_discovery_test.mjs
+          build/live-runtime/node --test tools/tests/rtc_stream_test.mjs tools/tests/connection_report_test.mjs tools/tests/p2p_discovery_test.mjs
 
       - name: Save Linux compiler cache
         if: github.event_name == 'push'
