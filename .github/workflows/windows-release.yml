@@ -10,6 +10,7 @@ on:
     branches:
       - main
       - live-integration
+      - 'diag/**'
     tags:
       - 'v*'
   pull_request:
