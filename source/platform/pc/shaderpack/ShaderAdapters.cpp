@@ -188,8 +188,8 @@ vec4 lce_FallbackTangent(vec3 normal)
 }
 )";
 
-const char* const kTerrainVertex = R"(layout(location = 0) in ivec4 lce_aPosition;
-layout(location = 1) in ivec4 lce_aTexture;
+const char* const kTerrainVertex = R"(layout(location = 0) in vec4 lce_aPosition;
+layout(location = 1) in vec4 lce_aTexture;
 uniform isamplerBuffer lce_TerrainVertices;
 uniform usamplerBuffer lce_QuadData;
 uniform isamplerBuffer lce_BlockMap;
@@ -207,10 +207,10 @@ vec2 lce_TerrainCornerUV(int vertex)
 void lce_SetupVertex()
 {
     lce_SetupDefaults();
-    vec3 position = vec3(lce_aPosition.xyz) * (1.0 / 1024.0) + vec3(float(lce_aTexture.w), uVC[18].y, uVC[18].z);
+    vec3 position = lce_aPosition.xyz * (1.0 / 1024.0) + vec3(lce_aTexture.w, uVC[18].y, uVC[18].z);
     lce_Vertex = vec4(position, 1.0);
 
-    int packedColour = lce_aPosition.w & 0xFFFF;
+    int packedColour = int(round(lce_aPosition.w)) & 0xFFFF;
     vec3 colour = vec3(float((packedColour >> 10) & 31), float((packedColour >> 5) & 31), float(packedColour & 31))
                   * (1.0 / 31.0);
     float alpha = 1.0;
@@ -224,9 +224,9 @@ void lce_SetupVertex()
     }
     lce_Color = vec4(colour * lce_ColourScale.rgb, alpha * lce_ColourScale.a);
 
-    vec2 uv = vec2(lce_aTexture.xy) * (1.0 / 8192.0);
+    vec2 uv = lce_aTexture.xy * (1.0 / 8192.0);
     lce_MultiTexCoord0 = vec4(uv, 0.0, 1.0);
-    int light = lce_aTexture.z & 0xFFFF;
+    int light = int(round(lce_aTexture.z)) & 0xFFFF;
 #ifdef LCE_SEPARATE_AO
     lce_Color.a = float(((light >> 6) & 12) | (light & 3)) * (1.0 / 15.0) * lce_ColourScale.a;
     light &= 0xFCFC;
@@ -242,7 +242,7 @@ void lce_SetupVertex()
     float normalLength = length(normal);
     normal = normalLength > 0.0 ? normal / normalLength : vec3(0.0, 1.0, 0.0);
     lce_Normal = normal;
-    vec3 local = vec3(lce_aPosition.xyz) * (1.0 / 1024.0) + vec3(float(lce_aTexture.w), 0.0, 0.0);
+    vec3 local = lce_aPosition.xyz * (1.0 / 1024.0) + vec3(lce_aTexture.w, 0.0, 0.0);
     vec3 blockCenter = floor((p0 + p1 + p2 + p3) * 0.25 - normal * 0.01) + 0.5;
     lce_MidBlockData = vec4((blockCenter - local) * 64.0, 0.0);
 
@@ -290,9 +290,9 @@ void lce_SetupVertex()
 
 const char* const kStandardAttributes = R"(layout(location = 0) in vec3 lce_aPosition;
 layout(location = 1) in vec4 lce_aColour;
-layout(location = 2) in ivec4 lce_aNormal;
+layout(location = 2) in vec4 lce_aNormal;
 layout(location = 3) in vec2 lce_aTexCoord;
-layout(location = 4) in ivec2 lce_aLight;
+layout(location = 4) in vec2 lce_aLight;
 uniform isamplerBuffer lce_TerrainVertices;
 bool lce_HasQuadTangent;
 vec3 lce_QuadTangent;
@@ -370,13 +370,13 @@ void lce_SetupStandard()
     lce_MultiTexCoord0 = vec4(lce_aTexCoord, 0.0, 1.0);
     if ((lce_MAT_TEX * lce_MultiTexCoord0).x > 1.0)
         lce_MultiTexCoord0 -= inverse(lce_MAT_TEX) * vec4(1.0, 0.0, 0.0, 0.0);
-    lce_MultiTexCoord1 = vec4(fract(max(vec2(lce_aLight.yx) * (1.0 / 256.0), uVC[16].xy)) * 256.0, 0.0, 1.0);
+    lce_MultiTexCoord1 = vec4(fract(max(lce_aLight.yx * (1.0 / 256.0), uVC[16].xy)) * 256.0, 0.0, 1.0);
     lce_MidTexCoordData = lce_MultiTexCoord0;
     lce_SetupQuad();
 }
 vec3 lce_AttributeNormal()
 {
-    vec3 normal = max(vec3(lce_aNormal.xyz) * (1.0 / 127.0), vec3(-1.0));
+    vec3 normal = max(lce_aNormal.xyz * (1.0 / 127.0), vec3(-1.0));
     if (dot(normal, normal) > 0.0)
         return normal;
     return lce_HasQuadNormal ? lce_QuadNormal : vec3(0.0, 0.0, 1.0);
@@ -407,7 +407,7 @@ const char* const kTexGenSetup = R"(void lce_SetupVertex()
 const char* const kEntitySetup = R"(void lce_SetupVertex()
 {
     lce_SetupStandard();
-    int base = 41 + lce_aNormal.w * 4;
+    int base = 41 + int(round(lce_aNormal.w)) * 4;
     mat4 bone = mat4(uVC[base], uVC[base + 1], uVC[base + 2], uVC[base + 3]);
     vec4 eye = bone * (lce_MAT_WV2 * vec4(lce_aPosition, 1.0));
     lce_Vertex = lce_CameraViewInverse * eye;

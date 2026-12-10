@@ -53,9 +53,9 @@ vec4 TransformUV(vec4 coordinate)
 
 const char* const kLightMap = R"(
 uniform sampler2D uLightTexture;
-vec3 LightMap(ivec2 light)
+vec3 LightMap(vec2 light)
 {
-    vec2 coordinate = fract(max(vec2(light) * (1.0 / 256.0), uVC[16].xy));
+    vec2 coordinate = fract(max(light * (1.0 / 256.0), uVC[16].xy));
     return textureLod(uLightTexture, coordinate, 0.0).rgb;
 }
 )";
@@ -74,12 +74,12 @@ vec4 Lighting(vec4 normal)
 const char* const kStandardAttributes = R"(
 layout(location = 0) in vec3 aPosition;
 layout(location = 1) in vec4 aColour;
-layout(location = 2) in ivec4 aNormal;
+layout(location = 2) in vec4 aNormal;
 layout(location = 3) in vec2 aTexCoord;
-layout(location = 4) in ivec2 aLight;
+layout(location = 4) in vec2 aLight;
 vec4 NormalVector()
 {
-    return max(vec4(aNormal) * (1.0 / 127.0), vec4(-1.0));
+    return max(aNormal * (1.0 / 127.0), vec4(-1.0));
 }
 )";
 
@@ -124,13 +124,13 @@ void main()
 
 const char* const kTerrainMain = R"(
 uniform sampler2D uLightTexture;
-layout(location = 0) in ivec4 aPosition;
-layout(location = 1) in ivec4 aTexture;
+layout(location = 0) in vec4 aPosition;
+layout(location = 1) in vec4 aTexture;
 void main()
 {
-    vec3 position = vec3(aPosition.xyz) * (1.0 / 1024.0) + vec3(float(aTexture.w), uVC[18].y, uVC[18].z);
+    vec3 position = aPosition.xyz * (1.0 / 1024.0) + vec3(aTexture.w, uVC[18].y, uVC[18].z);
     vec4 eye = MAT_WV * vec4(position, 1.0);
-    float packedColour = float(aPosition.w) + 32768.0;
+    float packedColour = aPosition.w + 32768.0;
     vec3 colour = vec3(fract(packedColour * (1.0 / 32768.0)), fract(packedColour * (1.0 / 1024.0)),
                        fract(packedColour * (1.0 / 32.0)));
     float alpha = 1.0;
@@ -141,11 +141,11 @@ void main()
         float fade = clamp((fadeDistance - length(eye.xyz)) * fadeScale, 0.0, 1.0);
         alpha = (1.0 - uVC[40].x) * (1.0 - fade) + uVC[40].x;
     }
-    float light = float(aTexture.z);
+    float light = aTexture.z;
     vec2 lightCoordinate = vec2(fract(light * (1.0 / 65536.0)), fract(light * (1.0 / 256.0)));
     vec3 lightColour = textureLod(uLightTexture, lightCoordinate, 0.0).rgb;
     vColour = vec4(colour * lightColour, alpha);
-    vTexCoord = vec4(vec2(aTexture.xy) * (1.0 / 8192.0), FogFactor(eye.xyz), 1.0);
+    vTexCoord = vec4(aTexture.xy * (1.0 / 8192.0), FogFactor(eye.xyz), 1.0);
     EmitPosition(MAT_P * eye);
 }
 )";
@@ -223,7 +223,7 @@ void main()
 const char* const kEntityMain = R"(
 mat4 BoneMatrix()
 {
-    int base = 41 + aNormal.w * 4;
+    int base = 41 + int(round(aNormal.w)) * 4;
     return mat4(uVC[base], uVC[base + 1], uVC[base + 2], uVC[base + 3]);
 }
 void main()
@@ -239,7 +239,7 @@ void main()
 const char* const kEntityLitMain = R"(
 mat4 BoneMatrix()
 {
-    int base = 41 + aNormal.w * 4;
+    int base = 41 + int(round(aNormal.w)) * 4;
     return mat4(uVC[base], uVC[base + 1], uVC[base + 2], uVC[base + 3]);
 }
 void main()
